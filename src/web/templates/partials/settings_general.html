@@ -10,6 +10,14 @@
     <section class="page-sub-card">
       <h2>Libraries</h2>
       <label><input type="checkbox" name="scan_on_startup" {{if .Config.Scan.OnStartup}}checked{{end}}> Scan libraries on startup</label>
+      <div class="scan-mode-row">
+        <label for="default-scan-mode">Default Scan Mode</label>
+        <select name="default_scan_mode" id="default-scan-mode">
+          <option value="rescan" {{if eq .Config.Scan.DefaultMode "rescan"}}selected{{end}}>Rescan</option>
+          <option value="changes" {{if or (eq .Config.Scan.DefaultMode "changes") (not .Config.Scan.DefaultMode)}}selected{{end}}>Changes</option>
+          <option value="missing" {{if eq .Config.Scan.DefaultMode "missing"}}selected{{end}}>Missing</option>
+        </select>
+      </div>
     </section>
     <section class="page-sub-card">
       <h2>Startup</h2>

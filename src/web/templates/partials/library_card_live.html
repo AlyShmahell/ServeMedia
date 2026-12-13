@@ -3,9 +3,14 @@
 <span class="library-poll-flag" data-poll="{{if .Poll}}1{{else}}0{{end}}" hidden></span>
 <span class="library-collage-next" hidden>{{range .Posters}}<span data-poster="{{posterURL .}}"></span>{{end}}</span>
 {{range .Lines}}{{template "partials/scan_progress.html" .}}{{end}}
-{{if and (or .Poll .Message) (not .Lines)}}
+{{if and .Job (or (eq .Job.Status "done") (eq .Job.Status "error"))}}
 <p class="library-scan-msg muted">
-  {{if .Job}}{{if eq .Job.Status "done"}}Scan complete{{else if eq .Job.Status "error"}}Scan failed{{else if .Poll}}{{if .Enriching}}Matching{{else}}Scanning{{end}}{{end}}{{else if .Poll}}Scanning{{end}}
+  {{if eq .Job.Status "done"}}Scan complete{{else}}Scan failed{{end}}
+  {{if .ProgressPct}} — {{.ProgressPct}}%{{end}}{{if and (eq .Job.Status "error") .Note}} · {{.Note}}{{end}}
+</p>
+{{else if and (or .Poll .Message) (not .Lines)}}
+<p class="library-scan-msg muted">
+  {{if .Job}}{{if .Poll}}{{if .Enriching}}Matching{{else}}Scanning{{end}}{{end}}{{else if .Poll}}Scanning{{end}}
   {{if .ProgressPct}} — {{.ProgressPct}}%{{end}}{{if .Message}} · {{.Message}}{{end}}
 </p>
 {{end}}

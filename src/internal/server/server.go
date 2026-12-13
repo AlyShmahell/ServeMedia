@@ -449,6 +449,11 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, dat
 		data["Version"] = ver
 	}
 	ready, reason, hint := s.metaStatus()
+	mode := "changes"
+	if s.Cfg != nil {
+		mode = config.NormalizeScanMode(s.Cfg.Scan.DefaultMode)
+	}
+	data["DefaultScanMode"] = mode
 	data["MetaReady"] = ready
 	data["MetaDisabledReason"] = reason
 	data["MetaHint"] = hint
@@ -581,6 +586,7 @@ type libraryCard struct {
 	Watched     int
 	Total       int
 	WatchPct    int
+	Note        string
 }
 
 func (s *Server) libraryCardData(ctx context.Context, userID int64, lib *db.Library, job *db.ScanJob) libraryCard {
@@ -600,10 +606,11 @@ func (s *Server) libraryCardData(ctx context.Context, userID int64, lib *db.Libr
 		card.Poll = job.Status == "running"
 		if job.Message.Valid {
 			card.Message = job.Message.String
+			card.Note = scanNote(card.Message)
 			card.Lines = parseScanLines(card.Message)
 			card.Enriching = strings.HasPrefix(card.Message, "Matching") || strings.HasPrefix(card.Message, "Applying")
 			for _, line := range card.Lines {
-				if line.Phase == "match" || line.Phase == "fetch" || line.Phase == "save" {
+				if line.Phase == "match" || line.Phase == "fetch" || line.Phase == "save" || line.Phase == "import" {
 					card.Enriching = true
 				}
 			}
@@ -652,7 +659,7 @@ func (s *Server) libraryGridPolling(ctx context.Context, libraryID int64) bool {
 		return true
 	}
 	switch lines[len(lines)-1].Phase {
-	case "scan", "match", "fetch":
+	case "scan", "match", "fetch", "save", "import":
 		return true
 	default:
 		return false
@@ -680,6 +687,9 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 			if job == nil {
 				job = running
 			}
+		}
+		if job == nil {
+			job, _ = s.DB.LatestScanForLibrary(r.Context(), lib.ID)
 		}
 		cards = append(cards, s.libraryCardData(r.Context(), u.ID, &lib, job))
 	}
@@ -2158,6 +2168,7 @@ func (s *Server) handleSaveGeneral(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Cfg.Scan.OnStartup = r.FormValue("scan_on_startup") == "on"
+	s.Cfg.Scan.DefaultMode = config.NormalizeScanMode(r.FormValue("default_scan_mode"))
 	s.Cfg.Watchdog.TTLSeconds = ttl
 	s.Cfg.Window.Mode = config.NormalizeWindowMode(r.FormValue("window_mode"))
 	if err := s.Cfg.Save(s.Cfg.OverlaySavePath()); err != nil {
@@ -2499,13 +2510,40 @@ func (s *Server) runLibraryScan(lib *db.Library, scanAbs string, jobID int64, mo
 	}
 	if err != nil {
 		log.Printf("match library %d: %v", lib.ID, err)
-		_ = s.DB.UpdateScanJob(ctx, jobID, "error", 100, err.Error())
+		s.finishScanJob(ctx, jobID, "error", err.Error())
 		return
 	}
-	_ = s.DB.UpdateScanJob(ctx, jobID, "done", 100, "Complete")
+	s.finishScanJob(ctx, jobID, "done", "Complete")
 	if s.Webhooks != nil {
 		s.dispatchWebhooks(ctx, lib.UserID, webhooks.NotificationTaskCompleted, webhooks.TaskPayload("Library scan complete"))
 	}
+}
+
+func (s *Server) finishScanJob(ctx context.Context, jobID int64, status, extra string) {
+	msg := extra
+	if job, err := s.DB.GetScanJob(ctx, jobID); err == nil && job != nil && job.Message.Valid {
+		msg = fetch.FinishScanMessage(job.Message.String, status, extra)
+	}
+	_ = s.DB.UpdateScanJob(ctx, jobID, status, 100, msg)
+}
+
+func scanNote(msg string) string {
+	var notes []string
+	for _, line := range strings.Split(msg, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		phase, _, ok := strings.Cut(line, " ")
+		if ok {
+			switch phase {
+			case "scan", "match", "fetch", "save", "import", "stills":
+				continue
+			}
+		}
+		notes = append(notes, line)
+	}
+	return strings.Join(notes, " ")
 }
 
 func (s *Server) renderLibraryCard(w http.ResponseWriter, r *http.Request, lib *db.Library, job *db.ScanJob) {
@@ -2519,6 +2557,7 @@ func (s *Server) renderLibraryCard(w http.ResponseWriter, r *http.Request, lib *
 		"Library": card.Library, "Posters": card.Posters, "Job": card.Job,
 		"Message": card.Message, "Lines": card.Lines, "Poll": card.Poll, "ProgressPct": card.ProgressPct,
 		"Enriching": card.Enriching, "Watched": card.Watched, "Total": card.Total, "WatchPct": card.WatchPct,
+		"Note": card.Note,
 	})
 }
 
@@ -2587,7 +2626,7 @@ func (s *Server) renderLibraryCardStatus(w http.ResponseWriter, r *http.Request,
 	s.render(w, r, "partials/library_card_status_poll.html", map[string]any{
 		"Library": card.Library, "Job": card.Job, "Posters": card.Posters,
 		"Message": card.Message, "Lines": card.Lines, "Poll": card.Poll, "ProgressPct": card.ProgressPct,
-		"Enriching": card.Enriching, "Total": card.Total, "WatchPct": card.WatchPct,
+		"Enriching": card.Enriching, "Total": card.Total, "WatchPct": card.WatchPct, "Note": card.Note,
 	})
 }
 
@@ -2664,26 +2703,26 @@ func (s *Server) runMediaScan(lib *db.Library, item *db.MediaItem, jobID int64, 
 		opts := fetch.Opts{Persist: persist, Overwrite: overwrite, ScanJobID: jobID, QueryTitle: strings.TrimSpace(queryTitle), ScanMode: "rescan"}
 		if err := s.Fetch.MatchItem(ctx, lib, item, opts); err != nil {
 			log.Printf("match media %d: %v", item.ID, err)
-			_ = s.DB.UpdateScanJob(ctx, jobID, "error", 100, err.Error())
+			s.finishScanJob(ctx, jobID, "error", err.Error())
 			return
 		}
-		_ = s.DB.UpdateScanJob(ctx, jobID, "done", 100, "Complete")
+		s.finishScanJob(ctx, jobID, "done", "Complete")
 	case "dissociate":
 		if err := s.Fetch.DissociateMediaItem(ctx, lib, item, jobID); err != nil {
 			log.Printf("dissociate media %d: %v", item.ID, err)
-			_ = s.DB.UpdateScanJob(ctx, jobID, "error", 100, err.Error())
+			s.finishScanJob(ctx, jobID, "error", err.Error())
 			return
 		}
-		_ = s.DB.UpdateScanJob(ctx, jobID, "done", 100, "Complete")
+		s.finishScanJob(ctx, jobID, "done", "Complete")
 	default:
 		_ = s.DB.UpdateScanJob(ctx, jobID, "running", 0, "Matching…")
 		opts := fetch.Opts{Persist: persist, Overwrite: overwrite, ScanJobID: jobID, ScanMode: "nfo"}
 		if err := s.Fetch.MatchItem(ctx, lib, item, opts); err != nil {
 			log.Printf("match media %d: %v", item.ID, err)
-			_ = s.DB.UpdateScanJob(ctx, jobID, "error", 100, err.Error())
+			s.finishScanJob(ctx, jobID, "error", err.Error())
 			return
 		}
-		_ = s.DB.UpdateScanJob(ctx, jobID, "done", 100, "Complete")
+		s.finishScanJob(ctx, jobID, "done", "Complete")
 	}
 }
 
@@ -2749,7 +2788,7 @@ func parseScanProgress(msg string) scanProgress {
 		return scanProgress{}
 	}
 	switch phase {
-	case "scan", "match", "fetch", "save", "stills":
+	case "scan", "match", "fetch", "save", "import", "stills":
 	default:
 		return scanProgress{}
 	}
@@ -2764,7 +2803,7 @@ func parseScanProgress(msg string) scanProgress {
 		out.Title = strings.TrimSpace(tail)
 	case "match":
 		out.Stats, out.Title = parseScanStats(tail, []string{"matched", "manual", "unmatched", "error", "sidecar", "replay", "folded"})
-	case "fetch", "save":
+	case "fetch", "save", "import":
 		out.Stats, out.Title = parseScanStats(tail, []string{"nfo", "episode", "poster"})
 	}
 	return out

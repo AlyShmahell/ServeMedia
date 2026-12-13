@@ -459,6 +459,7 @@ func TestSaveGeneralSettings(t *testing.T) {
 	s.Cfg.Watchdog.TTLSeconds = 60
 	form := url.Values{}
 	form.Set("scan_on_startup", "on")
+	form.Set("default_scan_mode", "rescan")
 	form.Set("watchdog_ttl", "0")
 	form.Set("window_mode", "big_picture")
 	req := httptest.NewRequest(http.MethodPost, "/settings", strings.NewReader(form.Encode()))
@@ -471,8 +472,8 @@ func TestSaveGeneralSettings(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d body %s", w.Code, w.Body.String())
 	}
-	if !s.Cfg.Scan.OnStartup || s.Cfg.Watchdog.TTLSeconds != 0 || s.Cfg.Window.Mode != config.WindowModeBigPicture {
-		t.Fatalf("scan %v ttl %d mode %q", s.Cfg.Scan.OnStartup, s.Cfg.Watchdog.TTLSeconds, s.Cfg.Window.Mode)
+	if !s.Cfg.Scan.OnStartup || s.Cfg.Scan.DefaultMode != "rescan" || s.Cfg.Watchdog.TTLSeconds != 0 || s.Cfg.Window.Mode != config.WindowModeBigPicture {
+		t.Fatalf("scan %v mode %q ttl %d mode %q", s.Cfg.Scan.OnStartup, s.Cfg.Scan.DefaultMode, s.Cfg.Watchdog.TTLSeconds, s.Cfg.Window.Mode)
 	}
 	body := w.Body.String()
 	if !strings.Contains(body, "scan_on_startup") || !strings.Contains(body, `id="watchdog-ttl"`) || !strings.Contains(body, `id="window-mode"`) || strings.Contains(body, "settings-sidenav") {
@@ -486,6 +487,9 @@ func TestSaveGeneralSettings(t *testing.T) {
 	}
 	if !strings.Contains(body, "checked") {
 		t.Fatalf("scan checkbox: %s", body)
+	}
+	if !strings.Contains(body, `id="default-scan-mode"`) || !strings.Contains(body, `value="rescan" selected`) || !strings.Contains(body, "Default Scan Mode") {
+		t.Fatalf("default scan mode: %s", body)
 	}
 	b, err := os.ReadFile(s.Cfg.OverlayPath)
 	if err != nil {

@@ -213,3 +213,22 @@ func TestMergeStillsLine(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+func TestMergePhaseLinesKeepsEarlierStages(t *testing.T) {
+	got := mergePhaseLines("scan 101/101 Show", "match 4/10 matched:3 manual:1 unmatched:0 error:0 Show")
+	if got != "scan 101/101 Show\nmatch 4/10 matched:3 manual:1 unmatched:0 error:0 Show" {
+		t.Fatalf("match replaced scan: %q", got)
+	}
+	got = mergePhaseLines(got, "fetch 2/4 nfo:2 episode:1 poster:1 Show")
+	want := "scan 101/101 Show\nmatch 4/10 matched:3 manual:1 unmatched:0 error:0 Show\nfetch 2/4 nfo:2 episode:1 poster:1 Show"
+	if got != want {
+		t.Fatalf("fetch replaced earlier stages: %q", got)
+	}
+	if FinishScanMessage(got, "done", "Complete") != got {
+		t.Fatalf("done wiped stages: %q", FinishScanMessage(got, "done", "Complete"))
+	}
+	failed := FinishScanMessage(got, "error", "disk full")
+	if !strings.HasPrefix(failed, got+"\n") || !strings.HasSuffix(failed, "disk full") {
+		t.Fatalf("error dropped stages: %q", failed)
+	}
+}

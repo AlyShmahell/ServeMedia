@@ -180,10 +180,18 @@ func main() {
 				opts := fetch.Opts{ScanJobID: jobID, ScanMode: "nfo"}
 				if err := srv.Fetch.MatchLibrary(context.Background(), &lib, opts); err != nil {
 					log.Printf("scan.on_startup library %d: %v", lib.ID, err)
-					_ = database.UpdateScanJob(context.Background(), jobID, "error", 100, err.Error())
+					msg := err.Error()
+					if job, getErr := database.GetScanJob(context.Background(), jobID); getErr == nil && job != nil && job.Message.Valid {
+						msg = fetch.FinishScanMessage(job.Message.String, "error", err.Error())
+					}
+					_ = database.UpdateScanJob(context.Background(), jobID, "error", 100, msg)
 					continue
 				}
-				_ = database.UpdateScanJob(context.Background(), jobID, "done", 100, "Complete")
+				msg := "Complete"
+				if job, getErr := database.GetScanJob(context.Background(), jobID); getErr == nil && job != nil && job.Message.Valid {
+					msg = fetch.FinishScanMessage(job.Message.String, "done", "Complete")
+				}
+				_ = database.UpdateScanJob(context.Background(), jobID, "done", 100, msg)
 			}
 		}()
 	}

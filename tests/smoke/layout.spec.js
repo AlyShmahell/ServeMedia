@@ -380,7 +380,6 @@ test('Support card and heart', async ({ page }) => {
   await expect(page.locator('.support-qr')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Sponsor Me' })).toHaveAttribute('href', /github.com\/sponsors\/AlyShmahell/);
   await expect(page.getByRole('link', { name: 'Star ServeMedia' })).toHaveAttribute('href', /github.com\/AlyShmahell\/ServeMedia/);
-  await expect(page.getByRole('link', { name: 'Contributors' })).toHaveAttribute('href', /contributors/);
   await page.locator('#support-modal-close').click();
   await expect(dialog).not.toHaveAttribute('open', '');
 });

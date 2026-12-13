@@ -28,7 +28,7 @@ flowchart LR
 | `src/share/applications` | `servemedia.desktop` staged to `.local/share/applications` |
 | `build/` | Podman dist builder (`Containerfile`, compose, host `run`, `build`) |
 | `flatpak/` | TTY `build` online/offline, manifest, AppStream, `pins/`, wrapper (`eu.alyshmahell.ServeMedia`, GNOME 51) |
-| `build/cache/` | ffmpeg bins + LICENSE; Flatpak SDK/Platform under `cache/flatpak` |
+| `build/cache/` | ffmpeg bins + LICENSE exported from the builder images; Flatpak SDK/Platform under `cache/flatpak` |
 | `{payload}/config` | Seed YAML (`-config` default `{payload}/config/default.yaml`) |
 | `{payload}/public` | First-party static in dist (templates stay embedded) |
 | `$XDG_DATA_HOME/servemedia` | SQLite store, backups, overlay `config/overlay.yaml` (Flatpak: sandbox XDG) |
@@ -48,12 +48,12 @@ flowchart LR
 
 ## Dist
 
-[`build/Containerfile`](../build/Containerfile) is a one-shot **builder**. Host driver: [`./build/run`](../build/run). Image helper: [`build/build`](../build/build) (`vendor` at image build, `stage` at container start).
+[`build/Containerfile`](../build/Containerfile) is a one-shot **builder** on `golang:1.26-trixie`. Host driver: [`./build/run`](../build/run). Image helper: [`build/build`](../build/build) (vendor assets, ffmpeg, and the AppImage toolchain at image build; `stage` at container start copies them out).
 
 | Item | Value |
 |------|--------|
-| Go image | `docker.io/library/golang:1.26-bookworm` |
-| Build | glibc: `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build` on `golang:1.26-bookworm`. musl: `CGO_ENABLED=1` on `golang:1.26-alpine` (`build/Containerfile.servemedia-musl`), cached at `build/cache/servemedia-musl`. The binary opens the site in the browser (`xdg-open`; `SERVEMEDIA_NO_BROWSER=1` skips). |
+| Go image | glibc `docker.io/library/golang:1.26-trixie`; musl `docker.io/library/golang:1.26-alpine3.23` |
+| Build | glibc: `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build` on `golang:1.26-trixie`. musl: `CGO_ENABLED=1` on `golang:1.26-alpine3.23` ([`build/Containerfile.musl`](../build/Containerfile.musl)), cached at `build/cache/servemedia-musl`. The binary opens the site in the browser (`xdg-open`; `SERVEMEDIA_NO_BROWSER=1` skips). |
 | App version SoT | `version` in `src/share/config/default.yaml` |
 | MatchMedia | Go module in the `servemedia` binary; Flatpak pins it with the other modules |
 | Dist wipe | `build/dist` wiped at container start (`.gitkeep` kept) |
@@ -71,7 +71,7 @@ Stage tree:
 | `.local/share/servemedia/vendor/` | third-party JS at image build |
 | `.local/share/servemedia/vendor/ffmpeg` | glibc pair from `build/cache/ffmpeg` in the glibc dist. The musl archive replaces that directory with `build/cache/ffmpeg-musl` |
 
-ffmpeg: codecs (x264, x265, Opus, dav1d, SVT-AV1, libvpx, LAME, libvpl) static; `libva` / `libdrm` dynamic; NVENC headers only. URLs live in `src/share/vendor.yaml`. The glibc pair is compiled in the Debian builder and shipped only in the glibc archive. The musl pair is the same recipe in [`build/Containerfile.musl`](../build/Containerfile.musl) (Alpine), cached at `build/cache/ffmpeg-musl`, and shipped only in the musl archive at `vendor/ffmpeg/`. Delete `build/cache/ffmpeg`, `build/cache/ffmpeg-musl`, or `build/cache/servemedia-musl` to force a rebuild after bumping them. The binary does not download vendor files.
+ffmpeg: codecs (x264, x265, Opus, dav1d, SVT-AV1, libvpx, LAME, libvpl) static; `libva` / `libdrm` dynamic; NVENC headers only. URLs live in `src/share/vendor.yaml`. The glibc pair is compiled into the Trixie builder at `/opt/ffmpeg` and shipped only in the glibc archive. The musl pair is the same recipe in [`build/Containerfile.musl`](../build/Containerfile.musl) (Alpine 3.23), compiled to `/opt/ffmpeg-musl`, and shipped only in the musl archive at `vendor/ffmpeg/`. Container start copies those binaries into `build/cache/ffmpeg` and `build/cache/ffmpeg-musl` when the cache is empty. Delete the cache directory to export them again. Recompiling happens when the image is rebuilt, which a change to `vendor.yaml` does. The AppImage toolchain (quick-sharun at `caaa7f9`, sharun 3.12.0, cross-libc-dlopen v0.2.12, appimagetool-full 0.7.1 with uruntime v0.8.5) is downloaded into `/opt/appimage` in the glibc image. The binary does not download vendor files.
 
 `./build/run` menu:
 
@@ -84,14 +84,14 @@ ffmpeg: codecs (x264, x265, Opus, dav1d, SVT-AV1, libvpx, LAME, libvpl) static; 
 | **(re)build & run (container)** | build the Alpine image, then run it |
 | **push (github packages)** | tag `ghcr.io/alyshmahell/servemedia` with the `version` from `default.yaml` and `latest`, then push (builds the image first if it is missing) |
 
-[`build/Containerfile.alpine`](../build/Containerfile.alpine) is the optional runtime image: a musl binary, vendor assets, and the cached musl ffmpeg pair on `alpine:3.22`. The final stage keeps `ca-certificates`, `tzdata`, `libva`, `libdrm`, and `mesa-va-gallium`. User `servemedia` (uid 1000) has home `/home/servemedia`. `SERVEMEDIA_ROOT` and `SERVEMEDIA_HOME` stay unset, so data is `$HOME/.local/share/servemedia` and the transcode cache is `$HOME/.cache/servemedia`. The menu bind-mounts the host home at `/home/servemedia`, so those writes land in the host home. Podman adds `--userns=keep-id:uid=1000,gid=1000`. The entrypoint copies `config/default.yaml`, `public/`, and `vendor/` into that home and leaves `store/`, `backups/`, `matchmedia/`, and `config/overlay.yaml` in place. `--port` and `SERVEMEDIA_PORT` choose the listen port; with neither set, ServeMedia uses the address saved in Settings, otherwise 7676. Media paths under the host home are already in the mount. A path outside the home is bind-mounted at the same path. `/dev/dri` is passed through when it exists. The entrypoint sets `SERVEMEDIA_WATCHDOG_TTL` to 0 when that variable is unset, so closing the page leaves the server running. An explicit value replaces that 0.
+[`build/Containerfile.alpine`](../build/Containerfile.alpine) is the optional runtime image on `alpine:3.23`. It copies the musl binary, the dist vendor tree, and the cached musl ffmpeg pair. It installs `ca-certificates`, `tzdata`, `libva`, `libdrm`, and `mesa-va-gallium`. User `servemedia` (uid 1000) has home `/home/servemedia`. `SERVEMEDIA_ROOT` and `SERVEMEDIA_HOME` stay unset, so data is `$HOME/.local/share/servemedia` and the transcode cache is `$HOME/.cache/servemedia`. The menu bind-mounts the host home at `/home/servemedia`, so those writes land in the host home. Podman adds `--userns=keep-id:uid=1000,gid=1000`. The entrypoint copies `config/default.yaml`, `public/`, and `vendor/` into that home and leaves `store/`, `backups/`, `matchmedia/`, and `config/overlay.yaml` in place. `--port` and `SERVEMEDIA_PORT` choose the listen port; with neither set, ServeMedia uses the address saved in Settings, otherwise 7676. Media paths under the host home are already in the mount. A path outside the home is bind-mounted at the same path. `/dev/dri` is passed through when it exists. The entrypoint sets `SERVEMEDIA_WATCHDOG_TTL` to 0 when that variable is unset, so closing the page leaves the server running. An explicit value replaces that 0.
 
 ## Packages
 
 | Archive | ffmpeg | Notes |
 |---------|--------|-------|
 | `servemedia-linux-amd64-glibc.tar.gz` | glibc `vendor/ffmpeg/{ffmpeg,ffprobe}` (static codecs, host libva) | root `servemedia/` + `LICENSE`; glibc `.local/bin/servemedia` + share trees |
-| `servemedia-linux-amd64-glibc.AppImage` | same ELFs | packs that tarball (quick-sharun / sharun / uruntime). quick-sharun deploys the server binary only. `libva` and `libdrm` are deleted from the image. Host `libwebkitgtk-6.0` with GTK 4 when installed, otherwise `libwebkit2gtk-4.1` with GTK 3, the same as a local `--webkit` run; `SERVEMEDIA_ROOT` = bundled share; data under `$XDG_DATA_HOME/servemedia`; needs `/dev/dri` for GPU |
+| `servemedia-linux-amd64-glibc.AppImage` | same ELFs | packs that tarball with the quick-sharun, sharun 3.12.0, and appimagetool-full 0.7.1 (uruntime v0.8.5) baked into the glibc builder. quick-sharun deploys the server binary only. `libva` and `libdrm` are deleted from the image. Host `libwebkitgtk-6.0` with GTK 4 when installed, otherwise `libwebkit2gtk-4.1` with GTK 3, the same as a local `--webkit` run; `SERVEMEDIA_ROOT` = bundled share; data under `$XDG_DATA_HOME/servemedia`; needs `/dev/dri` for GPU |
 | `servemedia-linux-amd64-musl.tar.gz` | musl `vendor/ffmpeg/{ffmpeg,ffprobe}` | same share tree; `.local/bin/servemedia` is the Alpine cgo binary (`ld-musl`, no `libc.so.6`) |
 | `servemedia-linux-amd64-musl.AppImage` | same ELFs | static musl `AppRun` execs the untouched musl binary with `--webkit`. quick-sharun only packs the AppDir, so the ELF keeps `ld-musl`. Host musl `libva` / WebKit; `libva` and `libdrm` are not shipped |
 | `servemedia-linux-amd64.flatpak` | none; `org.freedesktop.Platform.ffmpeg-full` (26.08); WebKitGTK 6.0 from the runtime when present, otherwise WebKitGTK 4.1 | `./flatpak/build`; runtime `org.gnome.Platform//51`; app id `eu.alyshmahell.ServeMedia`; wrapper `SERVEMEDIA_ROOT=/app` and `--webkit`; data `~/.var/app/eu.alyshmahell.ServeMedia/data/servemedia/` |
@@ -108,9 +108,9 @@ flatpak run eu.alyshmahell.ServeMedia
 | Mode | Source |
 |------|--------|
 | **online** | latest GitHub ServeMedia release; regen Go pins from tags; `modules.txt` as URL+sha256 |
-| **offline** | local `src/share/config/default.yaml` (version SoT) and `src/share/vendor.yaml` (asset URLs); regen from local `src/` (`type: dir`); pin `modules.txt` stays `path:` |
+| **offline** | local `src/share/config/default.yaml` (version SoT) and `src/share/vendor.yaml` (asset URLs); checksums already in the manifest stay; regen from local `src/` with `GOPROXY=off` (`type: dir`); pin `modules.txt` stays `path:` |
 
-Each mode: resync → regen → lint → build → package → install. Manifest: [`flatpak/eu.alyshmahell.ServeMedia.yml`](../flatpak/eu.alyshmahell.ServeMedia.yml). Wrapper: [`flatpak/servemedia-wrapper`](../flatpak/servemedia-wrapper). Pins: [`flatpak/pins/`](../flatpak/pins/). The MatchMedia Go module is pinned with the other modules in `servemedia-go-sources.yml`.
+Each mode: resync → regen → lint → build → package → install. Manifest: [`flatpak/eu.alyshmahell.ServeMedia.yml`](../flatpak/eu.alyshmahell.ServeMedia.yml). Wrapper: [`flatpak/servemedia-wrapper`](../flatpak/servemedia-wrapper). Pins: [`flatpak/pins/`](../flatpak/pins/). The builder image bakes `flatpak-go-mod` v0.1.0 and the Go module cache, and regen runs that binary with `GOPROXY=off`. The MatchMedia Go module is pinned with the other modules in `servemedia-go-sources.yml`.
 
 Sandbox reads `/media`, `/mnt`, `/run/media`, `~/Videos`, `~/Music`; other paths need `flatpak override --filesystem=…`.
 

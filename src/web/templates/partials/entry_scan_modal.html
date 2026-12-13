@@ -9,12 +9,14 @@
       <h2>Scan</h2>
       <button type="button" class="btn-icon secondary" id="entry-scan-modal-close" aria-label="Close">×</button>
     </header>
-    <label for="entry-scan-mode">What do you want to do?</label>
-    <select name="mode" id="entry-scan-mode">
+    <div class="scan-mode-row">
+      <label for="entry-scan-mode">Scan mode:</label>
+      <select name="mode" id="entry-scan-mode">
       <option value="local" {{if not .MetaReady}}disabled{{end}}>Scan local NFO/posters</option>
       <option value="matchmedia" {{if not .MetaReady}}disabled{{else}}selected{{end}}>Scan with MatchMedia</option>
       <option value="dissociate" {{if not .MetaReady}}selected{{end}}>Dissociate current NFO+poster</option>
-    </select>
+      </select>
+    </div>
     <div id="entry-scan-title-wrap" class="scan-title-field" hidden>
       <label for="entry-scan-title">Title to match</label>
       <input type="text" name="title" id="entry-scan-title" autocomplete="off">

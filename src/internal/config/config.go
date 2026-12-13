@@ -74,7 +74,8 @@ type Config struct {
 		Dir      string        `yaml:"dir"`
 	} `yaml:"backup"`
 	Scan struct {
-		OnStartup bool `yaml:"on_startup"`
+		OnStartup   bool   `yaml:"on_startup"`
+		DefaultMode string `yaml:"default_mode"`
 	} `yaml:"scan"`
 	Watchdog struct {
 		TTLSeconds int `yaml:"ttl_seconds"`
@@ -200,6 +201,7 @@ func Defaults() Config {
 	c.Backup.Retain = 7
 	c.Backup.Dir = "backups"
 	c.Scan.OnStartup = false
+	c.Scan.DefaultMode = "changes"
 	c.Watchdog.TTLSeconds = 60
 	c.Window.Mode = WindowModeMaximized
 	return c
@@ -210,6 +212,17 @@ const (
 	WindowModeMaximized   = "maximized"
 	WindowModeBigPicture  = "big_picture"
 )
+
+// NormalizeScanMode returns a library scan mode the settings menu can store.
+// An empty or unknown value is changes.
+func NormalizeScanMode(mode string) string {
+	switch strings.TrimSpace(mode) {
+	case "rescan", "changes", "missing":
+		return strings.TrimSpace(mode)
+	default:
+		return "changes"
+	}
+}
 
 // NormalizeWindowMode returns a startup mode the window can apply.
 // An empty or unknown value is maximized.
@@ -352,6 +365,7 @@ func Load(path string) (Config, error) {
 	}
 	c.EnsureIntegrationDefaults()
 	c.Window.Mode = NormalizeWindowMode(c.Window.Mode)
+	c.Scan.DefaultMode = NormalizeScanMode(c.Scan.DefaultMode)
 	return c, nil
 }
 
@@ -497,7 +511,8 @@ type settingsOverlay struct {
 		Retain   int           `yaml:"retain"`
 	} `yaml:"backup"`
 	Scan struct {
-		OnStartup bool `yaml:"on_startup"`
+		OnStartup   bool   `yaml:"on_startup"`
+		DefaultMode string `yaml:"default_mode"`
 	} `yaml:"scan"`
 	Watchdog struct {
 		TTLSeconds int `yaml:"ttl_seconds"`
@@ -525,6 +540,7 @@ func (c Config) settingsDocument(mediaPath string) settingsOverlay {
 	doc.Backup.Interval = c.Backup.Interval
 	doc.Backup.Retain = c.Backup.Retain
 	doc.Scan.OnStartup = c.Scan.OnStartup
+	doc.Scan.DefaultMode = NormalizeScanMode(c.Scan.DefaultMode)
 	doc.Watchdog.TTLSeconds = c.Watchdog.TTLSeconds
 	doc.Window.Mode = NormalizeWindowMode(c.Window.Mode)
 	if c.Network != nil {

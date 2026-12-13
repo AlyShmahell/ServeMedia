@@ -337,6 +337,14 @@ func TestParseScanProgress(t *testing.T) {
 	if open.Done != 40 || open.Total != 0 || open.Title != "other title" || open.Stats[0].Value != 510 {
 		t.Fatalf("open fetch %#v", open)
 	}
+	imp := parseScanProgress("import 12/180 nfo:12 episode:0 poster:12 7SEEDS")
+	if imp.Phase != "import" || imp.Done != 12 || imp.Total != 180 || imp.Title != "7SEEDS" || len(imp.Stats) != 3 || imp.Stats[2].Value != 12 {
+		t.Fatalf("import %#v", imp)
+	}
+	legacy := parseScanProgress("save 3/10 nfo:3 episode:0 poster:3 Old")
+	if legacy.Phase != "save" || legacy.Done != 3 || legacy.Title != "Old" {
+		t.Fatalf("save fallback %#v", legacy)
+	}
 	lines := parseScanLines("match 120/230 matched:80 manual:10 unmatched:2 error:0 title\nfetch 40 nfo:510 poster:38 other title")
 	if len(lines) != 2 || lines[0].Phase != "match" || lines[1].Phase != "fetch" || lines[1].Done != 40 {
 		t.Fatalf("lines %#v", lines)
@@ -407,6 +415,25 @@ func TestScanProgressStacksBothLines(t *testing.T) {
 	}
 	if !strings.Contains(html, "stills 0/3") {
 		t.Fatalf("stills step: %s", html)
+	}
+
+	buf.Reset()
+	doneLines := parseScanLines("scan 101/101 Show\nmatch 120/230 matched:80 manual:10 unmatched:2 error:0 title\nfetch 40 nfo:510 poster:38 other title")
+	if err := tpl.ExecuteTemplate(&buf, "partials/library_card.html", map[string]any{
+		"Library":     db.Library{ID: 1, Name: "Lib"},
+		"Lines":       doneLines,
+		"Poll":        false,
+		"Job":         &db.ScanJob{ID: 9, Status: "done", ProgressPct: 100},
+		"ProgressPct": 100,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	doneHTML := buf.String()
+	if strings.Count(doneHTML, "scan-grid") != 3 {
+		t.Fatalf("done grids: %s", doneHTML)
+	}
+	if !strings.Contains(doneHTML, "scan 101/101") || !strings.Contains(doneHTML, "match 120/230") || !strings.Contains(doneHTML, "fetch 40") || !strings.Contains(doneHTML, "Scan complete") {
+		t.Fatalf("done stages: %s", doneHTML)
 	}
 
 	buf.Reset()

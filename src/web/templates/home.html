@@ -4,35 +4,33 @@
 <title>Home — ServeMedia</title>{{template "partials/head_icons.html" .}}<link rel="stylesheet" href="/static/app.css">{{template "partials/head_scripts.html" .}}</head>
 <body><div class="shell">{{template "nav" .}}
 <main class="content home-page" data-scroll-key="home-page">
-  <section class="home-section home-section-libraries">
-    <div class="section-head">
-      <h2>Libraries</h2>
-      <button type="button" class="btn-icon" id="add-library-open" title="Add library" aria-label="Add library">+</button>
-    </div>
-    <div class="home-section-body" data-scroll-key="home-libraries">
+  <div class="home-tabs" role="tablist" aria-label="Home" data-page-state="home-tabs">
+    <button type="button" class="home-tab" id="tab-libraries" role="tab" aria-controls="panel-libraries" aria-selected="true">Libraries</button>
+    <button type="button" class="home-tab" id="tab-continue" role="tab" aria-controls="panel-continue" aria-selected="false" tabindex="-1">Continue</button>
+    <button type="button" class="home-tab" id="tab-latest" role="tab" aria-controls="panel-latest" aria-selected="false" tabindex="-1">Latest</button>
+  </div>
+  <div class="home-panels">
+    <section class="home-panel home-panel-libraries" id="panel-libraries" role="tabpanel" aria-labelledby="tab-libraries" data-scroll-key="home-libraries">
+      <div class="library-jump">
+        <button type="button" class="library-jump-btn library-jump-up" hidden aria-label="Back to start" title="Back to start"><span class="library-jump-chevron" aria-hidden="true"></span></button>
+        <button type="button" class="library-jump-btn library-jump-down" hidden aria-label="Back to place" title="Back to place"><span class="library-jump-chevron" aria-hidden="true"></span></button>
+      </div>
       <div class="library-grid">
+        <button type="button" class="library-card library-add-card" id="add-library-open" aria-label="Add library" title="Add library"><span aria-hidden="true">+</span></button>
         {{range .LibraryCards}}
         {{template "partials/library_card.html" .}}
-        {{else}}
-        <p class="muted">No libraries yet. Click + to add one.</p>
         {{end}}
       </div>
-    </div>
-  </section>
-  <section class="home-section home-section-continue">
-    <h2>Continue watching</h2>
-    <div class="home-section-body" data-scroll-key="home-continue">
+    </section>
+    <section class="home-panel home-panel-latest" id="panel-latest" role="tabpanel" aria-labelledby="tab-latest" hidden data-scroll-key="home-recent">
+      {{template "partials/recent.html" .}}
+    </section>
+    <section class="home-panel home-panel-continue" id="panel-continue" role="tabpanel" aria-labelledby="tab-continue" hidden data-scroll-key="home-continue">
       <div class="strip" id="continue" hx-get="/hx/home/continue" hx-trigger="load, every 30s" hx-swap="innerHTML">
         {{template "partials/continue.html" .}}
       </div>
-    </div>
-  </section>
-  <section class="home-section home-section-recent">
-    <h2>Recently added</h2>
-    <div class="home-section-body" data-scroll-key="home-recent">
-      {{template "partials/recent.html" .}}
-    </div>
-  </section>
+    </section>
+  </div>
 </main></div>
 
 {{template "partials/fetch_modal.html" .}}
@@ -48,19 +46,20 @@
     </header>
     <label>Name</label>
     <input name="name" id="library-name" required autocomplete="off" placeholder="e.g. Movies">
-    <label>Folder</label>
     <input type="hidden" name="path" id="library-path" required>
     <p class="folder-selected muted">Selected: <code id="library-path-display">none</code></p>
     <div id="media-browser"
       hx-get="/hx/media/browse"
       hx-trigger="none"
       hx-swap="outerHTML"></div>
-    <label for="add-library-scan-mode">What do you want to do?</label>
-    <select name="mode" id="add-library-scan-mode">
-      <option value="rescan" {{if not .MetaReady}}disabled{{end}}>Rescan</option>
-      <option value="changes" {{if .MetaReady}}selected{{end}} {{if not .MetaReady}}disabled{{end}}>Changes</option>
-      <option value="missing" {{if not .MetaReady}}disabled{{end}}>Missing</option>
-    </select>
+    <div class="scan-mode-row">
+      <label for="add-library-scan-mode">Scan mode:</label>
+      <select name="mode" id="add-library-scan-mode">
+        <option value="rescan" {{if and .MetaReady (eq .DefaultScanMode "rescan")}}selected{{end}} {{if not .MetaReady}}disabled{{end}}>Rescan</option>
+        <option value="changes" {{if and .MetaReady (or (eq .DefaultScanMode "changes") (not .DefaultScanMode))}}selected{{end}} {{if not .MetaReady}}disabled{{end}}>Changes</option>
+        <option value="missing" {{if and .MetaReady (eq .DefaultScanMode "missing")}}selected{{end}} {{if not .MetaReady}}disabled{{end}}>Missing</option>
+      </select>
+    </div>
     {{if not .MetaReady}}
     <p class="muted scan-modal-hint">{{if .MetaDisabledReason}}{{.MetaDisabledReason}}{{else}}Metadata service unavailable{{end}}</p>
     {{else if .MetaHint}}
@@ -104,7 +103,27 @@
   document.getElementById('add-library-open').addEventListener('click', openDlg);
   document.getElementById('add-library-close').addEventListener('click', closeDlg);
   document.getElementById('add-library-cancel').addEventListener('click', closeDlg);
+
+  var tabs = document.querySelectorAll('.home-tab');
+  var panels = document.querySelectorAll('.home-panel');
+  tabs.forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      tabs.forEach(function (item) {
+        var on = item === tab;
+        item.setAttribute('aria-selected', on ? 'true' : 'false');
+        item.tabIndex = on ? 0 : -1;
+      });
+      panels.forEach(function (panel) {
+        panel.hidden = panel.id !== tab.getAttribute('aria-controls');
+      });
+      document.dispatchEvent(new CustomEvent('servemedia:tabs'));
+    });
+  });
 })();
+window.openLibraryInfo = function (id) {
+  var dlg = document.getElementById('library-' + id + '-info');
+  if (dlg) dlg.showModal();
+};
 </script>
 </body></html>
 {{end}}

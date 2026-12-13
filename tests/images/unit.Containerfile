@@ -1,4 +1,4 @@
-FROM docker.io/library/golang:1.26-bookworm
+FROM docker.io/library/golang:1.26-trixie
 WORKDIR /src
 ENV PATH="/usr/local/go/bin:${PATH}"
 COPY src/ /src/

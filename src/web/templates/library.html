@@ -5,22 +5,24 @@
 <body><div class="shell">{{template "nav" .}}
 <main class="content library-page">
   <div id="library-scan-host"></div>
-  <form class="row library-toolbar" data-page-state="library-toolbar" hx-get="/hx/libraries/{{.Library.ID}}/items" hx-target="#items-live" hx-swap="outerHTML" hx-trigger="input changed delay:200ms, change, submit" hx-include="this">
-    <p id="library-count" class="library-page-type muted">{{.ItemCount}} title{{if ne .ItemCount 1}}s{{end}}</p>
-    <div class="library-search">
-      <input type="search" name="q" value="{{.Q}}" placeholder="Search" autocomplete="off">
-      <button type="button" class="library-search-clear" aria-label="Clear search"{{if not .Q}} hidden{{end}}>×</button>
+  <div class="library-stage">
+    <div class="library-main-card">
+      <form class="library-toolbar library-notch" data-page-state="library-toolbar" hx-get="/hx/libraries/{{.Library.ID}}/items" hx-target="#items-live" hx-swap="outerHTML" hx-trigger="input changed delay:200ms, change, submit" hx-include="this">
+        <p id="library-count" class="library-page-type muted">{{.ItemCount}} title{{if ne .ItemCount 1}}s{{end}}</p>
+        <div class="library-search">
+          <input type="search" name="q" value="{{.Q}}" placeholder="Search" autocomplete="off">
+          <button type="button" class="library-search-clear" aria-label="Clear search"{{if not .Q}} hidden{{end}}>×</button>
+        </div>
+        <input type="hidden" name="path" value="{{.Path}}">
+        <select name="sort" title="Sort By" aria-label="Sort By">
+          <option value="name" {{if eq .Sort "name"}}selected{{end}}>Title</option>
+          <option value="year" {{if or (eq .Sort "year") (eq .Sort "released")}}selected{{end}}>Released On</option>
+          <option value="date_added" {{if or (eq .Sort "date_added") (eq .Sort "added")}}selected{{end}}>Added On</option>
+          {{if .Season}}<option value="episode" {{if eq .Sort "episode"}}selected{{end}}>Episode number</option>{{end}}
+        </select>
+      </form>
+      {{template "partials/items_live.html" .}}
     </div>
-    <input type="hidden" name="path" value="{{.Path}}">
-    <select name="sort">
-      <option value="name" {{if eq .Sort "name"}}selected{{end}}>Title</option>
-      <option value="year" {{if or (eq .Sort "year") (eq .Sort "released")}}selected{{end}}>Released On</option>
-      <option value="date_added" {{if or (eq .Sort "date_added") (eq .Sort "added")}}selected{{end}}>Added On</option>
-      {{if .Season}}<option value="episode" {{if eq .Sort "episode"}}selected{{end}}>Episode number</option>{{end}}
-    </select>
-  </form>
-  <div class="library-main-card">
-    {{template "partials/items_live.html" .}}
   </div>
 </main></div>
 {{template "partials/fetch_modal.html" .}}

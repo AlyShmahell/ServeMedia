@@ -270,39 +270,47 @@ compile_ffmpeg() {
   retry -o "$CACHE/LICENSE" "$ffmpeg_lic"
   printf '%s\n' "$ffmpeg_lic" >"$CACHE/LICENSE.NOTICE"
   cd /
-  rm -rf "$tmp"
+  rm -rf "$tmp" "${PREFIX:-/opt/ffbuild}"
 }
 
-# Alpine build of the same recipe. CACHE is forced so this cannot replace the glibc cache.
-ffmpeg_musl() {
-  local saved="${CACHE:-}"
-  CACHE="${MUSL_CACHE:-/cache/ffmpeg-musl}"
-  export CACHE
-  mkdir -p "$CACHE"
-  if [[ -f "$CACHE/ffmpeg" && -f "$CACHE/ffprobe" && -s "$CACHE/LICENSE" ]]; then
-    echo "using cached musl ffmpeg from $CACHE"
+# Copy a prebuilt pair into dest when dest is empty. Image builds compile;
+# container start only exports.
+export_ffmpeg() {
+  local src="$1" dest="$2"
+  mkdir -p "$dest"
+  if [[ -f "$dest/ffmpeg" && -f "$dest/ffprobe" && -s "$dest/LICENSE" ]]; then
+    echo "using cached ffmpeg from $dest"
   else
-    echo "compiling musl ffmpeg into $CACHE"
-    compile_ffmpeg
+    if [[ ! -x "$src/ffmpeg" || ! -x "$src/ffprobe" || ! -s "$src/LICENSE" ]]; then
+      echo "error: prebuilt ffmpeg missing at $src; rebuild the image" >&2
+      exit 1
+    fi
+    echo "exporting prebuilt ffmpeg from $src"
+    cp -a "$src"/. "$dest/"
   fi
-  chmod a+x "$CACHE/ffmpeg" "$CACHE/ffprobe"
-  chmod -R a+rwX "$CACHE"
-  if [[ -n "$saved" ]]; then
-    CACHE="$saved"
-    export CACHE
+  chmod a+x "$dest/ffmpeg" "$dest/ffprobe"
+  chmod -R a+rwX "$dest"
+}
+
+# Alpine pair is compiled into the musl image. This only fills the host cache.
+ffmpeg_musl() {
+  export_ffmpeg "${MUSL_FFMPEG_PREBUILT:-/opt/ffmpeg-musl}" "${MUSL_CACHE:-/cache/ffmpeg-musl}"
+}
+
+export_musl() {
+  ffmpeg_musl
+  if [[ ! -x /opt/servemedia-musl || ! -x /opt/servemedia-apprun ]]; then
+    echo "error: musl servemedia missing in the image; rebuild the image" >&2
+    exit 1
   fi
+  cp -a /opt/servemedia-musl /opt/servemedia-apprun /cache/
+  chmod a+rwx /cache/servemedia-musl /cache/servemedia-apprun
 }
 
 stage() {
   find "$OUT" -mindepth 1 -maxdepth 1 ! -name .gitkeep -exec rm -rf {} +
   mkdir -p "$CACHE" "$SHARE/vendor/ffmpeg"
-  if [[ -f "$CACHE/ffmpeg" && -f "$CACHE/ffprobe" && -s "$CACHE/LICENSE" ]]; then
-    echo "using cached ffmpeg from $CACHE"
-  else
-    echo "compiling ffmpeg into $CACHE"
-    compile_ffmpeg
-  fi
-  chmod a+x "$CACHE/ffmpeg" "$CACHE/ffprobe"
+  export_ffmpeg "${FFMPEG_PREBUILT:-/opt/ffmpeg}" "$CACHE"
   chmod -R a+rwX /cache
   rm -rf "$SHARE/vendor/ffmpeg"
   mkdir -p "$SHARE/vendor/ffmpeg"
@@ -356,6 +364,78 @@ finish_appimage() {
   echo "wrote $OUTPATH/$name"
 }
 
+# Pinned with quick-sharun at Anylinux-AppImages caaa7f9. The script's own
+# checksums for these releases. uruntime v0.8.5 and mkdwarfs from dwarfs
+# v0.15.6 are already inside appimagetool-full.
+QUICK_SHARUN_URL="https://raw.githubusercontent.com/pkgforge-dev/Anylinux-AppImages/caaa7f9fea6d79c07812c6a9ff0155ce1120a848/useful-tools/quick-sharun.sh"
+APPIMAGE_TOOLS="${APPIMAGE_TOOLS:-/opt/appimage}"
+
+appimage_sha() {
+  local arch="$1" name="$2"
+  case "$arch:$name" in
+    x86_64:sharun) echo "36b9d0219bce66386c79779de464775b114623442713ff028eb8a7cc9fec000e" ;;
+    x86_64:appimagetool) echo "072f5650fd6bc480f33598cddb1ac96a4676f41bb3f38cdef88d381ab1916d10" ;;
+    x86_64:cross) echo "ac443db318178b4b25df1bfccb7fcf58b320bd8b43ebbed8e3f4f1b075d63aa5" ;;
+    aarch64:sharun) echo "aec5b468da2753870c3d6816e7ef9e9ae97f51f03ca25889849fd0a9fa0606b8" ;;
+    aarch64:appimagetool) echo "ebc46668f307d671e264e44f52812eaa7a2d44960166563933e0f2ff50ee03c6" ;;
+    aarch64:cross) echo "1dc16f47ffc887ffb502700940223ccdd2aa906eb775dc8bb5b0e72293fd78b6" ;;
+    *)
+      echo "error: no AppImage toolchain pin for $arch $name" >&2
+      exit 1
+      ;;
+  esac
+}
+
+fetch_checked() {
+  local url="$1" dest="$2" sha="$3"
+  retry -o "$dest" "$url"
+  echo "${sha}  ${dest}" | sha256sum -c -
+}
+
+appimage_tools() {
+  local arch dest sha
+  arch="$(uname -m)"
+  dest="$APPIMAGE_TOOLS"
+  mkdir -p "$dest"
+  retry -o "$dest/quick-sharun.sh" "$QUICK_SHARUN_URL"
+  chmod +x "$dest/quick-sharun.sh"
+  sha="$(appimage_sha "$arch" appimagetool)"
+  fetch_checked \
+    "https://github.com/pkgforge-dev/appimagetool/releases/download/0.7.1/appimagetool-full-${arch}-linux" \
+    "$dest/appimagetool" "$sha"
+  chmod +x "$dest/appimagetool"
+  sha="$(appimage_sha "$arch" sharun)"
+  fetch_checked \
+    "https://github.com/pkgforge-dev/Anylinux-sharun/releases/download/3.12.0/sharun+helper-libs-${arch}.tar" \
+    "$dest/sharun+helper-libs-${arch}.tar" "$sha"
+  sha="$(appimage_sha "$arch" cross)"
+  fetch_checked \
+    "https://github.com/pkgforge-dev/cross-libc-dlopen/releases/download/v0.2.12/cross-libc-dlopen-${arch}.tar" \
+    "$dest/cross-libc-dlopen-${arch}.tar" "$sha"
+}
+
+# Point quick-sharun at the copies baked into the image so it does not download.
+seed_appimage_tools() {
+  local arch tools tmp tar
+  arch="$(uname -m)"
+  tools="$APPIMAGE_TOOLS"
+  tmp="${TMPDIR:-/tmp}"
+  if [[ ! -x "$tools/quick-sharun.sh" || ! -x "$tools/appimagetool" ]]; then
+    echo "error: AppImage toolchain missing in $tools; rebuild the image" >&2
+    exit 1
+  fi
+  for tar in "sharun+helper-libs-${arch}.tar" "cross-libc-dlopen-${arch}.tar"; do
+    if [[ ! -f "$tools/$tar" ]]; then
+      echo "error: AppImage toolchain missing $tools/$tar" >&2
+      exit 1
+    fi
+    cp -a "$tools/$tar" "$tmp/$tar"
+  done
+  export APPIMAGE_ARCH="$arch"
+  export APPIMAGETOOL="$tools/appimagetool"
+  APP_QS="$tools/quick-sharun.sh"
+}
+
 prepare_appimage() {
   local tarball="${1:-}"
   if [[ -z "$tarball" || ! -f "$tarball" ]]; then
@@ -380,9 +460,7 @@ prepare_appimage() {
   APP_NAME="$(basename "$tarball" .tar.gz).AppImage"
   APP_VERSION="$(yaml_version_from_text < "$APP_SHARE/config/default.yaml")"
   APP_VERSION="${APP_VERSION:-0.0.0}"
-  APP_QS="$APP_WORK/quick-sharun"
-  retry -o "$APP_QS" "https://raw.githubusercontent.com/pkgforge-dev/Anylinux-AppImages/refs/heads/main/useful-tools/quick-sharun.sh"
-  chmod +x "$APP_QS"
+  seed_appimage_tools
   APP_DIR="$APP_WORK/AppDir"
   export ARCH="$(uname -m)"
   export APPDIR="$APP_DIR"
@@ -398,6 +476,9 @@ prepare_appimage() {
 appimage() {
   prepare_appimage "${1:-}"
   export STRACE_MODE=0 ANYLINUX_LIB=1
+  mkdir -p "$APP_DIR"
+  tar -xf "${TMPDIR:-/tmp}/sharun+helper-libs-${APPIMAGE_ARCH}.tar" -C "$APP_DIR" sharun dash
+  chmod +x "$APP_DIR/sharun" "$APP_DIR/dash"
   "$APP_QS" \
     "$APP_ROOT/.local/bin/servemedia"
   mkdir -p "$APP_DIR/servemedia"
@@ -449,11 +530,14 @@ appimage_musl() {
 case "${1:-}" in
   vendor) vendor ;;
   stage) stage ;;
+  compile-ffmpeg) compile_ffmpeg ;;
+  appimage-tools) appimage_tools ;;
   ffmpeg-musl) ffmpeg_musl ;;
+  export-musl) export_musl ;;
   appimage) appimage "${2:-}" ;;
   appimage-musl) appimage_musl "${2:-}" ;;
   *)
-    echo "usage: $0 vendor|stage|ffmpeg-musl|appimage|appimage-musl" >&2
+    echo "usage: $0 vendor|stage|compile-ffmpeg|appimage-tools|ffmpeg-musl|export-musl|appimage|appimage-musl" >&2
     exit 1
     ;;
 esac

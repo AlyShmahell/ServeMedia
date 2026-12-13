@@ -78,19 +78,65 @@ func (w *Worker) progressStills(ctx context.Context, jobID int64, pct int, still
 }
 
 func mergeStillsLine(prev, stillsLine string) string {
-	var keep []string
-	for _, line := range strings.Split(prev, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "stills ") {
-			continue
+	return mergePhaseLines(prev, stillsLine)
+}
+
+func phaseName(line string) string {
+	line = strings.TrimSpace(line)
+	phase, _, ok := strings.Cut(line, " ")
+	if !ok {
+		return ""
+	}
+	switch phase {
+	case "scan", "match", "fetch", "save", "import", "stills":
+		return phase
+	default:
+		return ""
+	}
+}
+
+// mergePhaseLines keeps one current line per stage, in the order the stages
+// first appeared. A new line replaces only its own stage.
+func mergePhaseLines(prev, next string) string {
+	var order []string
+	lines := map[string]string{}
+	add := func(raw string) {
+		for _, line := range strings.Split(raw, "\n") {
+			line = strings.TrimSpace(line)
+			phase := phaseName(line)
+			if phase == "" {
+				continue
+			}
+			if _, seen := lines[phase]; !seen {
+				order = append(order, phase)
+			}
+			lines[phase] = line
 		}
-		keep = append(keep, line)
 	}
-	stillsLine = strings.TrimSpace(stillsLine)
-	if stillsLine != "" {
-		keep = append(keep, stillsLine)
+	add(prev)
+	add(next)
+	out := make([]string, 0, len(order))
+	for _, phase := range order {
+		out = append(out, lines[phase])
 	}
-	return strings.Join(keep, "\n")
+	return strings.Join(out, "\n")
+}
+
+// FinishScanMessage keeps the stage lines when a job ends. A failure is appended
+// after those lines. A success does not replace them with a completion sentence.
+func FinishScanMessage(prev, status, extra string) string {
+	kept := mergePhaseLines(prev, "")
+	extra = strings.TrimSpace(extra)
+	if kept == "" {
+		if extra == "" && status == "done" {
+			return "Complete"
+		}
+		return extra
+	}
+	if status == "error" && extra != "" {
+		return kept + "\n" + extra
+	}
+	return kept
 }
 
 func (w *Worker) stillTasks(ctx context.Context, lib *db.Library, it *db.MediaItem, persist bool) ([]stillTask, error) {

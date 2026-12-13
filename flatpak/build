@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # TTY menu: online | offline pipelines.
 # Each runs: resync → regen → lint → build → package → install.
-# Host: Podman. IN_CONTAINER=1: work inside the Fedora or golang image.
+# Host: Podman. IN_CONTAINER=1: work inside the Fedora image.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -375,9 +375,12 @@ inner_regen() {
   rm -rf "$sm_src/vendor"
 
   export GOFLAGS=-buildvcs=false
-  export GOPROXY=https://proxy.golang.org,direct
+  export GOPROXY=off
+  export GOSUMDB=off
+  export GOMODCACHE="${GOMODCACHE:-/go/pkg/mod}"
+  export PATH="/usr/local/go/bin:${PATH}"
   mkdir -p "$work/sm" "${src}/flatpak/pins"
-  go run github.com/dennwc/flatpak-go-mod@latest \
+  flatpak-go-mod \
     -dest-pref src/ \
     -out "$work/sm" \
     "$sm_src"
@@ -496,9 +499,9 @@ glob_free_context() {
 
 ensure_builder_image() {
   local ctx
-  ctx="$(glob_free_context "$DIR" "${XDG_CACHE_HOME:-$HOME/.cache}/servemedia/flatpak-context")"
+  ctx="$(glob_free_context "$ROOT" "${XDG_CACHE_HOME:-$HOME/.cache}/servemedia/flatpak-context")"
   if network_up; then
-    podman build -t "$IMAGE" -f "$ctx/containerfile" "$ctx"
+    podman build -t "$IMAGE" -f "$ctx/flatpak/containerfile" "$ctx"
     return
   fi
   if ! podman image exists "$IMAGE"; then
@@ -545,8 +548,11 @@ golang_regen() {
     -e SERVEMEDIA_TAG="$sm_tag" \
     -e SERVEMEDIA_COMMIT="$sm_commit" \
     -e PIN_MODE="$pin_mode" \
+    -e GOPROXY=off \
+    -e GOSUMDB=off \
+    -e GOMODCACHE=/go/pkg/mod \
     -v "$ROOT:/src:z" \
-    docker.io/library/golang:1.26-bookworm \
+    "$IMAGE" \
     bash /src/flatpak/build
 }
 
@@ -738,35 +744,6 @@ do_resync_offline() {
     exit 1
   }
   DATE="$(date -u +%Y-%m-%d)"
-  SM_TAG="$(yml_git_tag "https://github.com/${SM_REPO}.git")"
-  SM_COMMIT="$(yml_git_commit "https://github.com/${SM_REPO}.git")"
-  if network_up; then
-    HTMX_SHA="$(hash_url "$HTMX_URL")"
-    HTMX_LIC_SHA="$(hash_url "$HTMX_LICENSE_URL")"
-    VIDEOJS_JS_SHA="$(hash_url "$VIDEOJS_JS_URL")"
-    VIDEOJS_CSS_SHA="$(hash_url "$VIDEOJS_CSS_URL")"
-    VIDEOJS_LIC_SHA="$(hash_url "$VIDEOJS_LICENSE_URL")"
-    HLS_SHA="$(hash_url "$HLS_URL")"
-    HLS_LIC_SHA="$(hash_url "$HLS_LICENSE_URL")"
-    CM_JS_SHA="$(hash_url "$CODEMIRROR_JS_URL")"
-    CM_CSS_SHA="$(hash_url "$CODEMIRROR_CSS_URL")"
-    CM_YAML_SHA="$(hash_url "$CODEMIRROR_YAML_URL")"
-    CM_LIC_SHA="$(hash_url "$CODEMIRROR_LICENSE_URL")"
-    apply_yml_vendor_and_git \
-      "${SM_TAG:-v0.0.0}" "${SM_COMMIT:-0}" \
-      htmx.min.js "$HTMX_URL" "$HTMX_SHA" \
-      htmx.min.js.LICENSE "$HTMX_LICENSE_URL" "$HTMX_LIC_SHA" \
-      video.min.js "$VIDEOJS_JS_URL" "$VIDEOJS_JS_SHA" \
-      video-js.min.css "$VIDEOJS_CSS_URL" "$VIDEOJS_CSS_SHA" \
-      videojs.LICENSE "$VIDEOJS_LICENSE_URL" "$VIDEOJS_LIC_SHA" \
-      hls.min.js "$HLS_URL" "$HLS_SHA" \
-      hls.min.js.LICENSE "$HLS_LICENSE_URL" "$HLS_LIC_SHA" \
-      codemirror.min.js "$CODEMIRROR_JS_URL" "$CM_JS_SHA" \
-      codemirror.min.css "$CODEMIRROR_CSS_URL" "$CM_CSS_SHA" \
-      yaml.min.js "$CODEMIRROR_YAML_URL" "$CM_YAML_SHA" \
-      codemirror.LICENSE "$CODEMIRROR_LICENSE_URL" "$CM_LIC_SHA" \
-      "$HTMX_LICENSE_URL" "$VIDEOJS_LICENSE_URL" "$HLS_LICENSE_URL" "$CODEMIRROR_LICENSE_URL"
-  fi
   update_metainfo "$VER" "$DATE"
   echo "resync offline: version=${VER}"
   SERVEMEDIA_TAG=""

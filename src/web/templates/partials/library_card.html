@@ -19,6 +19,16 @@
       title="Scan" aria-label="Scan">
       {{template "partials/icon_scan.html"}}
     </button>
+    <button type="button" class="library-action library-action-info"
+      onclick="openLibraryInfo({{.Library.ID}})"
+      title="Info" aria-label="Info">
+      <svg class="info-glyph" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="10"></circle>
+        <line x1="12" y1="16" x2="12" y2="12"></line>
+        <line x1="12" y1="8" x2="12.01" y2="8"></line>
+      </svg>
+      <span class="library-action-spin" aria-hidden="true"></span>
+    </button>
     <button type="button" class="library-action library-action-delete"
       hx-delete="/hx/libraries/{{.Library.ID}}"
       hx-confirm="Delete library?"
@@ -33,14 +43,20 @@
       </svg>
     </button>
   </div>
-  <div class="library-card-status" id="library-{{.Library.ID}}-status" data-scroll-key="library-{{.Library.ID}}" data-poll="{{if and .Poll .Job}}1{{else}}0{{end}}"
-    {{if and .Poll .Job}}
-    hx-get="/hx/scan/{{.Job.ID}}/status"
-    hx-trigger="every 1s [this.dataset.poll!='0']"
-    hx-swap="innerHTML"
-    {{end}}>
-    {{template "partials/library_card_live.html" .}}
-  </div>
-  <div class="library-card-progress" id="library-{{.Library.ID}}-progress" style="--scan-pct: {{.ProgressPct}}%; --watch-pct: {{.WatchPct}}%"{{if and (not .Poll) .Total}} data-watch="1"{{end}} aria-hidden="true"></div>
+  <dialog class="modal library-info-dialog" id="library-{{.Library.ID}}-info">
+    <header class="modal-head">
+      <h2>{{.Library.Name}}</h2>
+      <button type="button" class="btn-icon secondary" onclick="this.closest('dialog').close()" aria-label="Close">×</button>
+    </header>
+    <div class="library-card-status" id="library-{{.Library.ID}}-status" data-scroll-key="library-{{.Library.ID}}" data-poll="{{if and .Poll .Job}}1{{else}}0{{end}}"
+      {{if and .Poll .Job}}
+      hx-get="/hx/scan/{{.Job.ID}}/status"
+      hx-trigger="every 1s [this.dataset.poll!='0']"
+      hx-swap="innerHTML"
+      {{end}}>
+      {{template "partials/library_card_live.html" .}}
+    </div>
+    <div class="library-card-progress" id="library-{{.Library.ID}}-progress" style="--scan-pct: {{.ProgressPct}}%; --watch-pct: {{.WatchPct}}%"{{if and (not .Poll) .Total}} data-watch="1"{{end}} aria-hidden="true"></div>
+  </dialog>
 </article>
 {{end}}

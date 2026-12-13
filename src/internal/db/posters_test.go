@@ -41,14 +41,14 @@ func TestListLibraryPostersStable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(a) != 3 {
-		t.Fatalf("got %d posters, want 3: %#v", len(a), a)
+	if len(a) != 4 {
+		t.Fatalf("got %d posters, want 4: %#v", len(a), a)
 	}
 	b, err := d.ListLibraryPosters(ctx, lib.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(b) != 3 {
+	if len(b) != 4 {
 		t.Fatalf("second call %d posters: %#v", len(b), b)
 	}
 	for i := range a {
@@ -148,7 +148,7 @@ func TestListLibraryPostersHighestRated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"posters/high.jpg", "posters/second.jpg", "posters/mid.jpg"}
+	want := []string{"posters/high.jpg", "posters/second.jpg", "posters/mid.jpg", "posters/low.jpg"}
 	if len(got) != len(want) {
 		t.Fatalf("posters %#v", got)
 	}
@@ -281,7 +281,7 @@ func TestListLibraryPostersSeasonFallbackAndUnratedFill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"metadata/tv/Show/S01/poster.jpg", "metadata/movies/Film/poster.jpg", "metadata/movies/New/poster.jpg"}
+	want := []string{"metadata/tv/Show/S01/poster.jpg", "metadata/movies/Film/poster.jpg", "metadata/movies/New/poster.jpg", "metadata/movies/Old/poster.jpg"}
 	if len(got) != len(want) {
 		t.Fatalf("posters %#v", got)
 	}

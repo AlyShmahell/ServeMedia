@@ -9,12 +9,14 @@
       <h2>Scan library</h2>
       <button type="button" class="btn-icon secondary" id="scan-modal-close" aria-label="Close">×</button>
     </header>
-    <label for="scan-mode">What do you want to do?</label>
-    <select name="mode" id="scan-mode">
-      <option value="rescan" {{if not .MetaReady}}disabled{{end}}>Rescan</option>
-      <option value="changes" {{if .MetaReady}}selected{{end}} {{if not .MetaReady}}disabled{{end}}>Changes</option>
-      <option value="missing" {{if not .MetaReady}}disabled{{end}}>Missing</option>
-    </select>
+    <div class="scan-mode-row">
+      <label for="scan-mode">Scan mode:</label>
+      <select name="mode" id="scan-mode">
+        <option value="rescan" {{if and .MetaReady (eq .DefaultScanMode "rescan")}}selected{{end}} {{if not .MetaReady}}disabled{{end}}>Rescan</option>
+        <option value="changes" {{if and .MetaReady (or (eq .DefaultScanMode "changes") (not .DefaultScanMode))}}selected{{end}} {{if not .MetaReady}}disabled{{end}}>Changes</option>
+        <option value="missing" {{if and .MetaReady (eq .DefaultScanMode "missing")}}selected{{end}} {{if not .MetaReady}}disabled{{end}}>Missing</option>
+      </select>
+    </div>
     {{if not .MetaReady}}
     <p class="muted scan-modal-hint">{{if .MetaDisabledReason}}{{.MetaDisabledReason}}{{else}}Metadata service unavailable{{end}}</p>
     {{else if .MetaHint}}

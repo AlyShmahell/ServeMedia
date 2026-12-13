@@ -728,7 +728,7 @@ func (d *DB) SkipMatchMedia(ctx context.Context, id int64) error {
 }
 
 func (d *DB) ListLibraryPosters(ctx context.Context, libraryID int64) ([]string, error) {
-	const maxStrips = 3
+	const maxStrips = 4
 	stills, err := d.libraryStillPaths(ctx, libraryID)
 	if err != nil {
 		return nil, err

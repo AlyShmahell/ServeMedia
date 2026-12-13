@@ -1,5 +1,21 @@
 # syntax=docker/dockerfile:1
 # Flatpak-builder image. Host driver is flatpak/build.
+# flatpak-go-mod and the ServeMedia module cache are baked in so regen
+# can run with GOPROXY=off after this image exists.
+
+FROM docker.io/library/golang:1.26-trixie AS go
+ENV CGO_ENABLED=0 GOFLAGS=-buildvcs=false
+RUN go install github.com/dennwc/flatpak-go-mod@v0.1.0
+WORKDIR /mod
+COPY src/go.mod src/go.sum ./
+RUN go mod download
+
 FROM docker.io/library/fedora:latest
-RUN dnf install -y flatpak flatpak-builder ostree python3 \
+RUN dnf install -y flatpak flatpak-builder ostree python3 git ca-certificates \
   && dnf clean all
+COPY --from=go /go/bin/flatpak-go-mod /usr/local/bin/flatpak-go-mod
+COPY --from=go /usr/local/go /usr/local/go
+COPY --from=go /go/pkg/mod /go/pkg/mod
+ENV PATH="/usr/local/go/bin:${PATH}" \
+    GOMODCACHE=/go/pkg/mod \
+    GOFLAGS=-buildvcs=false

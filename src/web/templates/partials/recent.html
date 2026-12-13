@@ -5,13 +5,16 @@
   hx-trigger="{{.RecentTrigger}}"
   hx-swap="outerHTML">
   {{range .Recent}}
-  <a class="card" href="{{.Href}}">
-    <div class="poster-wrap">
-      <img class="poster" src="{{posterURL .Item.PosterPath.String .Item.MetaID.String}}" alt="">
-      {{template "partials/card_actions.html" (mediaActions .Item.Kind .Item.ID .Item.Title $.MetaReady $.MetaDisabledReason .Item.MatchStatus.String .Item.MatchError.String)}}
-      <div class="poster-progress"><span style="width:{{.ProgressPct}}%"></span></div>
+  <a class="card card-specular" href="{{.Href}}">
+    <div class="slab">
+      <div class="poster-wrap">
+        <img class="poster" src="{{posterURL .Item.PosterPath.String .Item.MetaID.String}}" alt="">
+        {{template "partials/card_actions.html" (mediaActions .Item.Kind .Item.ID .Item.Title $.MetaReady $.MetaDisabledReason .Item.MatchStatus.String .Item.MatchError.String)}}
+        <div class="poster-progress"><span style="width:{{.ProgressPct}}%"></span></div>
+      </div>
+      {{template "partials/card_title.html" .Item.Title}}
+      <div class="rim" aria-hidden="true"></div>
     </div>
-    <div class="t">{{.Item.Title}}</div>
   </a>
   {{else}}<p class="muted">Nothing scanned yet.</p>{{end}}
 </div>

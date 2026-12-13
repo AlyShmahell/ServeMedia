@@ -91,6 +91,23 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.5.0" date="2026-12-13">
+      <description>
+        <ul>
+          <li>Home is three tabs, <em>Libraries</em>, <em>Continue</em>, <em>Latest</em>, and the choice is remembered for the session. The tab island sits the same distance under the top bar as the library search bar, matches one library card, and grows taller in proportion. In portrait it spans two cards.</li>
+          <li>Scrolling Home or a library floats that bar over the posters. It docks again at the start and at the end of the scroll.</li>
+          <li>The library grid is centered. Add library is a card in the grid. Jump buttons return to the start and back to the place you left.</li>
+          <li>A library card opens an info dialog with the scan log and the progress bar. A finished scan keeps one line per stage. A failure appends the error. Home shows the latest scan for each library.</li>
+          <li>Poster cards use a glass slab and a rim. A title that does not fit scrolls. Library collages use four poster strips, and a year sits in the library title.</li>
+          <li>The library count, search, and sort sit in a notch on the poster card.</li>
+          <li>The scan-mode label sits beside its menu. <em>Settings → General → Libraries</em> stores a default scan mode, and Add library and Scan library open on it. The default is Changes.</li>
+          <li>A changes scan reports an <em>import</em> stage while it records the tree and adopts sidecars.</li>
+          <li>The glibc builder is Debian Trixie. Musl ffmpeg and the musl binary build in one Alpine 3.23 image. The container image is Alpine 3.23 and copies that binary, the vendor tree, and the musl ffmpeg pair.</li>
+          <li>The AppImage toolchain is baked into the glibc builder: <code>quick-sharun</code>, <code>sharun 3.12.0</code>, and <code>appimagetool-full 0.7.1</code> with <code>uruntime v0.8.5</code>.</li>
+          <li>The separate MatchMedia Flatpak pin is gone. MatchMedia stays pinned with the other Go modules.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.2.5" date="2026-11-26">
       <description>
         <ul>

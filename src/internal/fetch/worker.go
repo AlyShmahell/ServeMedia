@@ -44,6 +44,13 @@ func (w *Worker) progress(ctx context.Context, jobID int64, pct int, msg string)
 	if pct > 99 {
 		pct = 99
 	}
+	if w.DB != nil && mergePhaseLines("", msg) != "" {
+		if job, err := w.DB.GetScanJob(ctx, jobID); err == nil && job != nil && job.Message.Valid {
+			if merged := mergePhaseLines(job.Message.String, msg); merged != "" {
+				msg = merged
+			}
+		}
+	}
 	_ = w.DB.UpdateScanJob(ctx, jobID, "running", pct, msg)
 }
 
@@ -197,11 +204,19 @@ func (w *Worker) matchPipeline(ctx context.Context, lib *db.Library, scanPath st
 	if err != nil {
 		return err
 	}
+	if n := len(jobs); n > 0 {
+		w.progress(ctx, opts.ScanJobID, 10, importLine(0, n, 0, 0, 0, ""))
+	}
 	for i := range jobs {
 		if jobs[i].ID == "" {
 			jobs[i].ID = matchmedia.StableID(jobs[i].Path)
 		}
 		jobs[i] = w.fillJobSeasonNumbers(jobs[i])
+		title := changesJobTitle(jobs[i])
+		if title == "" {
+			title = filepath.Base(jobs[i].Path)
+		}
+		w.progress(ctx, opts.ScanJobID, importPct(i+1, len(jobs)), importLine(i+1, len(jobs), 0, 0, 0, title))
 		if err := w.recordTreeStructure(ctx, lib, jobs[i], opts); err != nil {
 			return err
 		}
@@ -348,6 +363,7 @@ func (w *Worker) changesPipeline(ctx context.Context, lib *db.Library, jobs []ma
 	adopted := map[string]bool{}
 	seen := map[string]bool{}
 	var writeN int
+	var toAdopt []matchmedia.Job
 	for _, j := range jobs {
 		if !changesTouches(j, only) {
 			continue
@@ -360,9 +376,13 @@ func (w *Worker) changesPipeline(ctx context.Context, lib *db.Library, jobs []ma
 			continue
 		}
 		adopted[id] = true
+		toAdopt = append(toAdopt, j)
+	}
+	for i, j := range toAdopt {
 		if err := w.adoptFinishedSidecar(ctx, lib, j); err != nil {
 			return err
 		}
+		w.progress(ctx, opts.ScanJobID, importPct(i+1, len(toAdopt)), importLine(i+1, len(toAdopt), i+1, 0, i+1, changesJobTitle(j)))
 	}
 	q := newJobQueue()
 	errCh := make(chan error, 1)
@@ -636,6 +656,25 @@ func fetchLine(done, total, nfo, episode, poster int, title string) string {
 	return fmt.Sprintf("%s nfo:%d episode:%d poster:%d %s", head, nfo, episode, poster, title)
 }
 
+func importLine(done, total, nfo, episode, poster int, title string) string {
+	head := fmt.Sprintf("import %d", done)
+	if total > 0 {
+		head = fmt.Sprintf("import %d/%d", done, total)
+	}
+	return fmt.Sprintf("%s nfo:%d episode:%d poster:%d %s", head, nfo, episode, poster, strings.TrimSpace(title))
+}
+
+func importPct(done, total int) int {
+	pct := 10
+	if total > 0 && done > 0 {
+		pct = 10 + done*20/total
+		if pct > 30 {
+			pct = 30
+		}
+	}
+	return pct
+}
+
 func (w *Worker) flushLive(ctx context.Context, live *liveProgress) {
 	if live == nil || live.jobID == 0 {
 		return
@@ -780,7 +819,7 @@ func (w *Worker) reportRunProgress(ctx context.Context, jobID int64, done, total
 		if pct > 80 {
 			pct = 80
 		}
-	case (strings.HasPrefix(msg, "fetch ") || strings.HasPrefix(msg, "save ")) && total > 0:
+	case (strings.HasPrefix(msg, "fetch ") || strings.HasPrefix(msg, "save ") || strings.HasPrefix(msg, "import ")) && total > 0:
 		pct = 80 + done*19/total
 		if pct > 99 {
 			pct = 99

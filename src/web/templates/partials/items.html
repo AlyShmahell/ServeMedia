@@ -2,13 +2,16 @@
 {{if .Tree}}
 {{if not .Path}}
 {{range .Nodes}}
-<a class="card" href="{{.Href}}">
-  <div class="poster-wrap">
-    <img class="poster" src="{{posterURL .Node.PosterPath.String .Node.MetaID.String}}" alt="">
-    {{template "partials/node_scan.html" .}}
-    {{if and .Total (not $.Poll)}}<div class="poster-progress poster-progress-watch" aria-hidden="true"><span style="width:{{.WatchPct}}%"></span></div>{{end}}
+<a class="card card-specular" href="{{.Href}}">
+  <div class="slab">
+    <div class="poster-wrap">
+      <img class="poster" src="{{posterURL .Node.PosterPath.String .Node.MetaID.String}}" alt="">
+      {{template "partials/node_scan.html" .}}
+      {{if and .Total (not $.Poll)}}<div class="poster-progress poster-progress-watch" aria-hidden="true"><span style="width:{{.WatchPct}}%"></span></div>{{end}}
+    </div>
+    {{template "partials/card_title.html" .Title}}
+    <div class="rim" aria-hidden="true"></div>
   </div>
-      <div class="t">{{.Title}}</div>
 </a>
 {{end}}
 {{end}}
@@ -53,13 +56,17 @@
 {{if and (not .Nodes) (not .Files)}}<p class="muted">Empty folder.</p>{{end}}
 {{else}}
 {{range .Items}}
-<a class="card" href="{{.Href}}">
-  <div class="poster-wrap">
-    <img class="poster" src="{{posterURL .Item.PosterPath.String .Item.MetaID.String}}" alt="">
-    {{template "partials/card_actions.html" (mediaActions .Item.Kind .Item.ID .Item.Title $.MetaReady $.MetaDisabledReason .Item.MatchStatus.String .Item.MatchError.String)}}
-    <div class="poster-progress"><span style="width:{{.ProgressPct}}%"></span></div>
+<a class="card card-specular" href="{{.Href}}">
+  <div class="slab">
+    <div class="poster-wrap">
+      <img class="poster" src="{{posterURL .Item.PosterPath.String .Item.MetaID.String}}" alt="">
+      {{template "partials/card_actions.html" (mediaActions .Item.Kind .Item.ID .Item.Title $.MetaReady $.MetaDisabledReason .Item.MatchStatus.String .Item.MatchError.String)}}
+      <div class="poster-progress"><span style="width:{{.ProgressPct}}%"></span></div>
+    </div>
+    {{$label := .Item.Title}}{{if .Item.Year.Valid}}{{$label = printf "%s (%d)" .Item.Title .Item.Year.Int64}}{{end}}
+    {{template "partials/card_title.html" $label}}
+    <div class="rim" aria-hidden="true"></div>
   </div>
-  <div class="t">{{.Item.Title}}{{if .Item.Year.Valid}} ({{.Item.Year.Int64}}){{end}}</div>
 </a>
 {{else}}<p class="muted">No items.</p>{{end}}
 {{end}}
